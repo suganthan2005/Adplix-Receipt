@@ -50,37 +50,3 @@
 .payment-recipient strong {
   display: block;
 }
-.payment-card label {
-  display: block;
-  text-align: left;
-  font-size: 12px;
-  font-weight: 700;
-  margin-bottom: 6px;
-}
-.payment-card input {
-  width: 100%;
-  min-width: 0;
-  padding: 12px 8px;
-  border: 1px solid #d8d4ce;
-  border-radius: 6px;
-  font-size: 14px;
-  text-align: center;
-}
-.payment-copy {
-  width: 100%;
-  min-height: 44px;
-  margin-top: 10px;
-  border: 1px solid #d8d4ce;
-  border-radius: 6px;
-  background: #fff;
-  color: #252525;
-  font-size: 12px;
-  font-weight: 700;
-}
-.payment-copy:hover {
-  background: #f6f5f2;
-}
-.payment-status {
-  min-height: 21px;
-  margin: 6px 0;
-}

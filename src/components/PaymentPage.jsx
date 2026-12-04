@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { UPI_ID, UPI_NAME, UPI_PAYMENT_URL } from "../lib/payment.js";
+import { UPI_NAME, UPI_PAYMENT_URL } from "../lib/payment.js";
 import "./PaymentPage.css";
 
 export default function PaymentPage() {
   const [qr, setQr] = useState("");
   const [qrError, setQrError] = useState(false);
-  const [copyStatus, setCopyStatus] = useState("");
 
   useEffect(() => {
     document.title = "Pay Adplix Media";
@@ -22,15 +21,6 @@ export default function PaymentPage() {
       active = false;
     };
   }, []);
-
-  async function copyUpiId() {
-    try {
-      await navigator.clipboard.writeText(UPI_ID);
-      setCopyStatus("UPI ID copied.");
-    } catch {
-      setCopyStatus("Select the UPI ID above and copy it manually.");
-    }
-  }
 
   return (
     <main className="payment-shell">
@@ -59,7 +49,7 @@ export default function PaymentPage() {
           ) : (
             <p role="status">
               {qrError
-                ? "QR code unavailable. Use the UPI ID below."
+                ? "QR code unavailable. Reload this page or use Open UPI app."
                 : "Loading QR code…"}
             </p>
           )}
@@ -67,20 +57,9 @@ export default function PaymentPage() {
         <p className="payment-recipient">
           Recipient: <strong>{UPI_NAME}</strong>
         </p>
-        <label htmlFor="payment-upi-id">UPI ID</label>
-        <input
-          id="payment-upi-id"
-          value={UPI_ID}
-          readOnly
-          onFocus={(event) => event.target.select()}
-        />
-        <button className="payment-copy" onClick={copyUpiId}>
-          Copy UPI ID
-        </button>
-        <p className="payment-status" role="status">{copyStatus}</p>
         <p className="payment-help">
-          If the app doesn’t open, scan the QR code or paste the UPI ID into your
-          payment app. Check the recipient before confirming.
+          If the app doesn’t open, scan the QR code with your UPI app. Check the
+          recipient before confirming.
         </p>
       </section>
     </main>

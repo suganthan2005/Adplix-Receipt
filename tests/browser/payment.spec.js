@@ -2,9 +2,9 @@ import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 
-const upiUrl = "upi://pay?pa=azhiq2004-2@oksbi&pn=Mohamed%20Ashiq%20A&aid=uGICAgMC4wcv_AQ";
+const upiUrl = "upi://pay?pa=azhiq2004-2@oksbi&pn=ADPLIXMEDIA&aid=uGICAgMC4wcv_AQ";
 
-test("downloaded PDF has a usable web link leading to UPI, QR and copy options", async ({ page, context }) => {
+test("downloaded PDF opens branded UPI and QR options without showing the UPI ID", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "New Receipt" }).first().click();
   await page.getByLabel("Organisation name").fill("Example Studio");
@@ -30,15 +30,15 @@ test("downloaded PDF has a usable web link leading to UPI, QR and copy options",
   await expect(page).toHaveTitle("Pay Adplix Media");
   await expect(page.getByRole("heading", { name: "Pay Adplix Media" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open UPI app" })).toHaveAttribute("href", upiUrl);
-  await expect(page.getByText("Mohamed Ashiq A", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("UPI ID", { exact: true })).toHaveValue("azhiq2004-2@oksbi");
+  await expect(page.getByText("ADPLIXMEDIA", { exact: true })).toBeVisible();
+  await expect(page.getByText("Mohamed Ashiq A", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Copy UPI ID" })).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("UPI ID");
+  await expect(page.locator("body")).not.toContainText("azhiq2004-2@oksbi");
   const qr = page.getByRole("img", { name: "Scan to pay Adplix Media with UPI" });
   await expect(qr).toBeVisible();
   await expect.poll(() => qr.evaluate((img) => img.naturalWidth)).toBe(240);
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.getByRole("button", { name: "Copy UPI ID" }).click();
-  await expect(page.getByRole("status")).toHaveText("UPI ID copied.");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("azhiq2004-2@oksbi");
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.screenshot({ path: "test-results/payment-desktop.png", fullPage: true });
@@ -48,19 +48,13 @@ test("downloaded PDF has a usable web link leading to UPI, QR and copy options",
   await page.screenshot({ path: "test-results/payment-mobile.png", fullPage: true });
 });
 
-test("payment page offers a manual UPI fallback if QR rendering or clipboard fails", async ({ page }) => {
+test("payment page keeps the branded UPI link available if QR rendering fails", async ({ page }) => {
   await page.addInitScript(() => {
     HTMLCanvasElement.prototype.toDataURL = () => { throw new Error("Canvas unavailable"); };
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText: async () => { throw new Error("Clipboard unavailable"); } },
-    });
   });
   await page.goto("/?pay=1");
-  await expect(page.getByText("QR code unavailable. Use the UPI ID below.")).toBeVisible();
-  await page.getByRole("button", { name: "Copy UPI ID" }).click();
-  await expect(page.getByText("Select the UPI ID above and copy it manually.")).toBeVisible();
-  const id = page.getByLabel("UPI ID", { exact: true });
-  await id.focus();
-  expect(await id.evaluate((input) => input.value.slice(input.selectionStart, input.selectionEnd))).toBe("azhiq2004-2@oksbi");
+  await expect(page.getByText("QR code unavailable. Reload this page or use Open UPI app.")).toBeVisible();
+  await expect(page.getByText("ADPLIXMEDIA", { exact: true })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("UPI ID");
   await expect(page.getByRole("link", { name: "Open UPI app" })).toHaveAttribute("href", upiUrl);
 });
