@@ -42,7 +42,7 @@ test("invoice 192 balance and editable payment defaults stay correct in previews
   await expect(preview).toContainText("IFSC: SBIN0012793");
   await expect(preview.locator('a[aria-label="Click here to pay"]')).toHaveAttribute(
     "href",
-    "upi://pay?pa=azhiq2004-2@oksbi&pn=Mohamed%20Ashiq%20A&aid=uGICAgMC4wcv_AQ",
+    "https://adplix-receipt.vercel.app/?pay=1",
   );
   await page.evaluate(() => document.fonts.ready);
   await preview.screenshot({ path: "test-results/invoice-192.png" });

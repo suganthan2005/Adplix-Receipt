@@ -43,7 +43,7 @@ async function checkDocument(receipt) {
         );
         links.push({
           page: i,
-          url: annotation.unsafeUrl,
+          url: annotation.url,
           rect: [
             Math.min(x1, x2),
             Math.min(y1, y2),
@@ -91,7 +91,7 @@ async function checkDocument(receipt) {
   return { ...result, text: allText.join(" "), links };
 }
 
-test("receipts and invoices embed the exact UPI destination across the whole pay button", async () => {
+test("receipts and invoices have a viewer-accepted HTTPS link across the whole pay button", async () => {
   for (const documentType of ["RECEIPT", "INVOICE"]) {
     const result = await checkDocument({ ...example(), documentType });
     assert.match(result.text, /Click here to pay/);
@@ -100,7 +100,7 @@ test("receipts and invoices embed the exact UPI destination across the whole pay
     const [link] = result.links;
     assert.equal(
       link.url,
-      "upi://pay?pa=azhiq2004-2@oksbi&pn=Mohamed%20Ashiq%20A&aid=uGICAgMC4wcv_AQ",
+      "https://adplix-receipt.vercel.app/?pay=1",
     );
     const page = result.pages[link.page];
     const label = page.elements.find(

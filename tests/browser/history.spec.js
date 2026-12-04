@@ -68,7 +68,7 @@ test("downloaded documents persist by month and reopen for editing without dupli
   await expect(page.getByLabel("Issue date")).toHaveValue("2026-11-15");
   await expect(page.getByLabel("Organisation name")).toHaveValue("Edited Studio");
   await expect(page.locator(".preview-paper")).toContainText("Zero rupees only");
-  await expect(page.locator(".preview-paper a")).toHaveAttribute("href", /^upi:\/\/pay\?/);
+  await expect(page.locator(".preview-paper a")).toHaveAttribute("href", "https://adplix-receipt.vercel.app/?pay=1");
   await downloadPDF(page);
   await expect(history.locator(".history-item")).toHaveCount(3);
 

@@ -105,7 +105,13 @@ function PreviewPage({ page, index }) {
             );
           if (element.kind === "link")
             return (
-              <a key={i} href={element.href} aria-label={element.label}>
+              <a
+                key={i}
+                href={element.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={element.label}
+              >
                 <rect
                   x={element.x}
                   y={element.y}

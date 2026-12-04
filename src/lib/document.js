@@ -4,6 +4,7 @@ import {
   formatMoney,
   parseMoney,
 } from "./receipt.js";
+import { PAYMENT_PAGE_URL } from "./payment.js";
 
 const W = 595.28,
   H = 841.89,
@@ -12,8 +13,6 @@ const W = 595.28,
 const LEFT = 55,
   RIGHT = 540,
   BODY = RIGHT - LEFT;
-const UPI_PAYMENT_URL =
-  "upi://pay?pa=azhiq2004-2@oksbi&pn=Mohamed%20Ashiq%20A&aid=uGICAgMC4wcv_AQ";
 const cache = new Map();
 
 async function asset(name, binary = false) {
@@ -428,7 +427,7 @@ function buildPages(receipt, logo, l) {
   page.elements.push({
     kind: "link",
     ...button,
-    href: UPI_PAYMENT_URL,
+    href: PAYMENT_PAGE_URL,
     label: "Click here to pay",
   });
   text(
