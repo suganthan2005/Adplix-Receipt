@@ -142,7 +142,7 @@ function safeTotals(receipt) {
   try {
     return calculateTotals(receipt);
   } catch {
-    return { total: 0, paid: 0, balance: 0 };
+    return null;
   }
 }
 
@@ -275,7 +275,7 @@ function buildPages(receipt, logo, l) {
       wrap(service.name || "Service not specified", 258, 12),
       wrap(
         formatMoney(
-          parseMoney(service.price, receipt.currency) ?? 0,
+          parseMoney(service.price, receipt.currency),
           receipt.currency,
         ),
         83,
@@ -283,7 +283,9 @@ function buildPages(receipt, logo, l) {
       ),
       wrap(
         formatMoney(
-          parseMoney(service.paid, receipt.currency) ?? 0,
+          String(service.paid ?? "").trim() === ""
+            ? 0
+            : parseMoney(service.paid, receipt.currency),
           receipt.currency,
         ),
         83,
@@ -319,27 +321,60 @@ function buildPages(receipt, logo, l) {
     }
   }
 
-  // A sparse first page keeps the sample's generous whitespace before its total band.
+  // Preview and PDF share the same payment summary and exact calculated balance.
   const sums = safeTotals(receipt);
   const currency = receipt.currency || "INR";
-  const words = wrap(amountInWords(sums.total, currency) || "Zero", 315, 10);
-  const totalText = wrap(formatMoney(sums.total, currency), 139, 15, 700);
-  const bandHeight = Math.max(
-    69,
-    35 + words.length * 15,
-    21 + totalText.length * 19,
+  const summary = [
+    { label: "TOTAL AMOUNT", amount: sums?.total, size: 11 },
+    { label: "AMOUNT PAID", amount: sums?.paid, size: 11 },
+    { label: "BALANCE DUE", amount: sums?.balance, size: 15 },
+  ];
+  let summaryY = 22;
+  const summaryRows = summary.map(({ label, amount, size }, index) => {
+    if (index === 2) summaryY += 6;
+    const content = wrap(formatMoney(amount, currency), 235, size, 700);
+    const row = { label, content, size, y: summaryY };
+    summaryY += Math.max(22, content.length * (size + 4));
+    return row;
+  });
+  const words = wrap(
+    sums
+      ? amountInWords(sums.balance, currency)
+      : "Enter valid prices and payments to calculate the balance.",
+    BODY - 28,
+    10,
   );
-  let bandY = Math.max(y + 22, pages.length === 1 ? 595 : 265);
+  const bandHeight = summaryY + (words.length - 1) * 15 + 14;
+  let bandY = Math.max(y + 22, pages.length === 1 ? 560 : 265);
   if (bandY + bandHeight > 716) {
     next();
     bandY = 265;
   }
   rect(page, LEFT, bandY, BODY, bandHeight, RED);
-  text(page, 69, bandY + 25, "TOTAL", 14, 700, "#ffffff");
-  rows(page, 69, bandY + 44, words, 10, 400, "#ffffff", 15);
-  totalText.forEach((row, i) =>
-    text(page, 526, bandY + 27 + i * 19, row, 15, 700, "#ffffff", "end"),
-  );
+  for (const row of summaryRows) {
+    text(
+      page,
+      69,
+      bandY + row.y,
+      row.label,
+      Math.min(row.size, 14),
+      700,
+      "#ffffff",
+    );
+    row.content.forEach((value, i) =>
+      text(
+        page,
+        526,
+        bandY + row.y + i * (row.size + 4),
+        value,
+        row.size,
+        700,
+        "#ffffff",
+        "end",
+      ),
+    );
+  }
+  rows(page, 69, bandY + summaryY, words, 10, 400, "#ffffff", 15);
 
   const payment = receipt.payment || {};
   const entries = [

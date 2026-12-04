@@ -677,7 +677,7 @@ export default function App() {
               </div>
               {!totals && (
                 <p className="totals-hint">
-                  Enter valid prices to calculate the total.
+                  Enter valid prices and payments to calculate the total.
                 </p>
               )}
             </div>

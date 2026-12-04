@@ -1,5 +1,85 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+
+async function downloadText(page) {
+  const pending = page.waitForEvent("download");
+  await page.locator(".heading-download").click();
+  const download = await pending;
+  const data = new Uint8Array(await readFile(await download.path()));
+  const pdf = await getDocument({ data, useSystemFonts: false }).promise;
+  const text = [];
+  for (let index = 1; index <= pdf.numPages; index++) {
+    const content = await (await pdf.getPage(index)).getTextContent();
+    text.push(...content.items.map((item) => item.str));
+  }
+  await pdf.destroy();
+  return text.join(" ").replace(/\s+/gu, " ");
+}
+
+test("invoice 192 balance and editable payment defaults stay correct in previews and downloads", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "New Receipt" }).first().click();
+  await page.getByRole("radio", { name: "Invoice", exact: true }).check();
+  await page.getByLabel("Document number").fill("192");
+  await page.getByLabel("Issue date").fill("2026-12-04");
+  await page.getByLabel("Organisation name").fill("Harivel promoters");
+  await page.getByLabel("Contact (optional)", { exact: true }).fill("Ramaraj");
+  await page.getByLabel("Phone (optional)", { exact: true }).fill("9750223381");
+  await page.getByLabel("Service", { exact: true }).fill("Social media handling + lead generation");
+  await page.getByLabel("Price (INR)", { exact: true }).fill("20000");
+  await page.getByLabel("Amount paid (INR)", { exact: true }).fill("10000");
+  await page.getByRole("button", { name: "Add another service" }).click();
+  await page.getByLabel("Service", { exact: true }).nth(1).fill("Ads");
+  await page.getByLabel("Price (INR)", { exact: true }).nth(1).fill("5000");
+  await expect(page.locator(".total-row.balance")).toContainText("₹15,000.00");
+  const preview = page.locator(".preview-paper");
+  await expect(preview).toHaveCount(1);
+  await expect(preview).toContainText(/TOTAL AMOUNT\s*₹25,000\.00\s*AMOUNT PAID\s*₹10,000\.00\s*BALANCE DUE\s*₹15,000\.00/);
+  await expect(preview).toContainText("Fifteen thousand rupees only");
+  await expect(preview).toContainText("Account: 45591853212");
+  await expect(preview).toContainText("IFSC: SBIN0012793");
+  await page.evaluate(() => document.fonts.ready);
+  await preview.screenshot({ path: "test-results/invoice-192.png" });
+  const original = await downloadText(page);
+  expect(original).toMatch(/TOTAL AMOUNT ₹25,000\.00 AMOUNT PAID ₹10,000\.00 BALANCE DUE ₹15,000\.00/);
+  expect(original).toContain("Name: ADPLIXMEDIA Bank: SBI BANK Account: 45591853212 IFSC: SBIN0012793");
+
+  await page.getByText("Business & payment details", { exact: true }).click();
+  for (const [label, initial, changed] of [
+    ["Account holder", "ADPLIXMEDIA", "Edited Holder"],
+    ["Bank", "SBI BANK", "Edited Bank"],
+    ["Account number", "45591853212", "123456789"],
+    ["IFSC / routing code", "SBIN0012793", "EDITED123"],
+  ]) {
+    const field = page.getByLabel(label, { exact: true });
+    await expect(field).toHaveValue(initial);
+    await field.fill(changed);
+  }
+  await page.getByRole("radio", { name: "Receipt", exact: true }).check();
+  await page.getByLabel("Amount paid (INR)", { exact: true }).first().fill("15000");
+  await expect(preview).toContainText("Ten thousand rupees only");
+  await expect(preview).toContainText("Name: Edited Holder");
+  const edited = await downloadText(page);
+  expect(edited).toMatch(/TOTAL AMOUNT ₹25,000\.00 AMOUNT PAID ₹15,000\.00 BALANCE DUE ₹10,000\.00/);
+  expect(edited).toContain("Name: Edited Holder Bank: Edited Bank Account: 123456789 IFSC: EDITED123");
+  expect(edited).not.toContain("SBIN0012793");
+
+  await page.getByLabel("Amount paid (INR)", { exact: true }).first().fill("25000");
+  await expect(page.locator(".total-row.balance")).toContainText("—");
+  await expect(preview).toContainText(/BALANCE DUE\s*—/);
+  await page.locator(".heading-download").click();
+  await expect(page.getByLabel("Amount paid (INR)", { exact: true }).first()).toHaveAttribute("aria-invalid", "true");
+  await page.getByLabel("Amount paid (INR)", { exact: true }).first().fill("15000");
+  await expect(preview).toContainText(/BALANCE DUE\s*₹10,000\.00/);
+
+  await page.getByRole("button", { name: "New Receipt" }).last().click();
+  await expect(page.getByLabel("Account holder", { exact: true })).toHaveValue("ADPLIXMEDIA");
+  await expect(page.getByLabel("Bank", { exact: true })).toHaveValue("SBI BANK");
+  await expect(page.getByLabel("Account number", { exact: true })).toHaveValue("45591853212");
+  await expect(page.getByLabel("IFSC / routing code", { exact: true })).toHaveValue("SBIN0012793");
+});
 
 test("edit multiple services, preview accurate totals, remove, and download", async ({
   page,

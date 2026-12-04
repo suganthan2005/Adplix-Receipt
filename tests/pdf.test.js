@@ -85,8 +85,67 @@ test("reference-style receipt has one A4 page and actual selectable text", async
   assert.equal(result.pages.length, 1);
   assert.match(result.text, /Example Studio/);
   assert.match(result.text, /₹30,000\.00/);
-  assert.match(result.text, /Thirty thousand rupees only/);
+  assert.match(result.text, /BALANCE DUE ₹0\.00/);
+  assert.match(result.text, /Zero rupees only/);
   assert.equal(result.filename, "receipt-184.pdf");
+});
+
+test("invoice 192 and receipts show total, paid, and the actual balance in the PDF", async () => {
+  for (const documentType of ["INVOICE", "RECEIPT"]) {
+    const receipt = {
+      ...example(),
+      documentType,
+      number: "192",
+      date: "2026-12-04",
+      customer: { organisation: "Harivel promoters", contact: "Ramaraj", phone: "9750223381" },
+      services: [
+        { id: "1", name: "Social media handling + lead generation", price: "20000", paid: "10000" },
+        { id: "2", name: "Ads", price: "5000", paid: "0" },
+      ],
+    };
+    const result = await checkDocument(receipt);
+    assert.equal(result.pages.length, 1);
+    assert.match(result.text, /TOTAL AMOUNT ₹25,000\.00 AMOUNT PAID ₹10,000\.00 BALANCE DUE ₹15,000\.00/);
+    assert.match(result.text, /Fifteen thousand rupees only/);
+    assert.doesNotMatch(result.text, /Twenty-five thousand rupees only/);
+    assert.match(result.text, /Name: ADPLIXMEDIA Bank: SBI BANK Account: 45591853212 IFSC: SBIN0012793/);
+  }
+});
+
+test("edited and cleared payment details appear correctly in the exported document", async () => {
+  const receipt = example();
+  receipt.payment = { name: "Another Holder", bank: "Another Bank", account: "123456", ifsc: "" };
+  let result = await checkDocument(receipt);
+  assert.match(result.text, /Name: Another Holder Bank: Another Bank Account: 123456/);
+  assert.doesNotMatch(result.text, /ADPLIXMEDIA|SBI BANK|45591853212|IFSC:/);
+  receipt.payment = { name: "", bank: "", account: "", ifsc: "" };
+  result = await checkDocument(receipt);
+  assert.doesNotMatch(result.text, /Name:|Bank:|Account:|IFSC:/);
+});
+
+test("payment summaries distinguish unpaid, partially paid, and fully paid amounts", async () => {
+  for (const [currency, price, paid, expected, words] of [
+    ["INR", "100", "", "₹100.00", "One hundred rupees only"],
+    ["INR", "100", "0", "₹100.00", "One hundred rupees only"],
+    ["INR", "100", "100", "₹0.00", "Zero rupees only"],
+    ["USD", "0.30", "0.10", "$0.20", "Zero dollars and twenty cents only"],
+    ["JPY", "1000", "250", "¥750", "Seven hundred fifty yen only"],
+    ["KWD", "12.345", "2.123", "KWD 10.222", "Ten dinars and two hundred twenty-two fils only"],
+  ]) {
+    const receipt = { ...example(), currency, services: [{ id: "1", name: "Service", price, paid }] };
+    const result = await checkDocument(receipt);
+    assert.ok(result.text.includes(`BALANCE DUE ${expected}`), result.text);
+    assert.ok(result.text.includes(words), result.text);
+  }
+});
+
+test("invalid drafts never show a fabricated zero or negative balance", async () => {
+  for (const [price, paid] of [["", ""], ["abc", ""], ["100", "abc"], ["100", "101"]]) {
+    const receipt = { ...example(), services: [{ id: "1", name: "Service", price, paid }] };
+    const result = await checkDocument(receipt);
+    assert.match(result.text, /TOTAL AMOUNT — AMOUNT PAID — BALANCE DUE —/);
+    assert.doesNotMatch(result.text, /Zero rupees only|-₹/);
+  }
 });
 
 test("many services and 2000-character unbroken names paginate without clipping", async () => {
@@ -105,7 +164,7 @@ test("many services and 2000-character unbroken names paginate without clipping"
   assert.equal(
     result.pages
       .flatMap((page) => page.elements)
-      .filter((element) => element.text === "TOTAL").length,
+      .filter((element) => element.text === "BALANCE DUE").length,
     1,
   );
 });

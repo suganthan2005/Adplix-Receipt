@@ -39,6 +39,19 @@ test("decimal totals use integer minor units, never floating-point addition", ()
   assert.deepEqual(validateReceipt(receipt), {});
 });
 
+test("invoice 192 subtracts all payments from the combined service total", () => {
+  const receipt = validReceipt();
+  receipt.services = [
+    { id: "1", name: "Social media handling + lead generation", price: "20000", paid: "10000" },
+    { id: "2", name: "Ads", price: "5000", paid: "" },
+  ];
+  assert.deepEqual(calculateTotals(receipt), {
+    total: 2500000,
+    paid: 1000000,
+    balance: 1500000,
+  });
+});
+
 test("strict prices reject negatives, invalid syntax, precision loss and overflow", () => {
   for (const value of [
     "",
@@ -105,6 +118,7 @@ test("paid amounts cannot exceed price; aggregate overflow is rejected", () => {
   const receipt = validReceipt();
   receipt.services[0].paid = "30000.01";
   assert.ok(validateReceipt(receipt)["services.1.paid"]);
+  assert.throws(() => calculateTotals(receipt), RangeError);
   receipt.services = [
     { id: "a", name: "First", price: "90071992547409.91", paid: "" },
     { id: "b", name: "Second", price: "0.01", paid: "" },
@@ -131,11 +145,25 @@ test("amount words handle Indian grouping, decimals and maximum supported values
   );
 });
 
-test("initial receipt uses an ISO date and never seeds customer or banking data", () => {
+test("initial receipt has a blank customer and independent, editable payment defaults", () => {
   const receipt = createInitialReceipt();
   assert.match(receipt.date, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(receipt.customer.organisation, "");
-  assert.ok(Object.values(receipt.payment).every((value) => value === ""));
+  assert.deepEqual(receipt.payment, {
+    name: "ADPLIXMEDIA",
+    bank: "SBI BANK",
+    account: "45591853212",
+    ifsc: "SBIN0012793",
+  });
+  receipt.payment.name = "Another holder";
+  receipt.payment.bank = "Another bank";
+  receipt.payment.account = "";
+  receipt.payment.ifsc = "ANOTHER-CODE";
+  const fresh = createInitialReceipt();
+  assert.equal(fresh.payment.name, "ADPLIXMEDIA");
+  assert.equal(fresh.payment.bank, "SBI BANK");
+  assert.equal(fresh.payment.account, "45591853212");
+  assert.equal(fresh.payment.ifsc, "SBIN0012793");
   assert.deepEqual(receipt.services, [
     { id: "1", name: "", price: "", paid: "" },
   ]);

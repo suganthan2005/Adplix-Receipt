@@ -78,7 +78,12 @@ export function createInitialReceipt(number) {
       phone: "+91 8072861362",
       location: "Pondicherry",
     },
-    payment: { name: "", bank: "", account: "", ifsc: "" },
+    payment: {
+      name: "ADPLIXMEDIA",
+      bank: "SBI BANK",
+      account: "45591853212",
+      ifsc: "SBIN0012793",
+    },
     services: [
       {
         id: "1",
@@ -120,6 +125,8 @@ export function formatMoney(minor, currency = "INR") {
 }
 
 export function calculateTotals(receipt) {
+  if (!Array.isArray(receipt?.services) || !receipt.services.length)
+    throw new RangeError("Add at least one service");
   let total = 0,
     paid = 0;
   for (const service of receipt?.services || []) {
@@ -131,6 +138,7 @@ export function calculateTotals(receipt) {
     if (
       price === null ||
       payment === null ||
+      payment > price ||
       !Number.isSafeInteger(total + price) ||
       !Number.isSafeInteger(paid + payment)
     ) {

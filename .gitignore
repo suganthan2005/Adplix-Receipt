@@ -5,3 +5,4 @@ playwright-report/
 .opencode/omnirush/
 .superdesign/tmp/
 .DS_Store
+graphify-out/
