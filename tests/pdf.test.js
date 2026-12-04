@@ -29,12 +29,30 @@ async function checkDocument(receipt) {
   const pdf = await getDocument({ data, useSystemFonts: false }).promise;
   assert.equal(pdf.numPages, result.pages.length);
   const allText = [];
+  const links = [];
   for (let i = 0; i < pdf.numPages; i++) {
     const page = await pdf.getPage(i + 1);
     const layout = result.pages[i];
     const viewport = page.getViewport({ scale: 1 });
     assert.ok(Math.abs(viewport.width - 595.28) < 0.1);
     assert.ok(Math.abs(viewport.height - 841.89) < 0.1);
+    for (const annotation of await page.getAnnotations()) {
+      if (annotation.subtype === "Link") {
+        const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(
+          annotation.rect,
+        );
+        links.push({
+          page: i,
+          url: annotation.unsafeUrl,
+          rect: [
+            Math.min(x1, x2),
+            Math.min(y1, y2),
+            Math.max(x1, x2),
+            Math.max(y1, y2),
+          ],
+        });
+      }
+    }
     const content = await page.getTextContent();
     const actual = content.items.filter(
       (item) => typeof item.str === "string" && item.str.trim(),
@@ -70,8 +88,42 @@ async function checkDocument(receipt) {
     allText.push(...actual.map((item) => item.str));
   }
   await pdf.destroy();
-  return { ...result, text: allText.join(" ") };
+  return { ...result, text: allText.join(" "), links };
 }
+
+test("receipts and invoices embed the exact UPI destination across the whole pay button", async () => {
+  for (const documentType of ["RECEIPT", "INVOICE"]) {
+    const result = await checkDocument({ ...example(), documentType });
+    assert.match(result.text, /Click here to pay/);
+    assert.equal(result.pages.length, 1);
+    assert.equal(result.links.length, 1);
+    const [link] = result.links;
+    assert.equal(
+      link.url,
+      "upi://pay?pa=azhiq2004-2@oksbi&pn=Mohamed%20Ashiq%20A&aid=uGICAgMC4wcv_AQ",
+    );
+    const page = result.pages[link.page];
+    const label = page.elements.find(
+      (element) => element.text === "Click here to pay",
+    );
+    const button = page.elements.find(
+      (element) =>
+        element.kind === "rect" &&
+        element.x < label.x && element.x + element.width > label.x &&
+        element.y < label.y && element.y + element.height > label.y,
+    );
+    assert.ok(button, "The payment label must be inside a visible button");
+    const bounds = [
+      button.x, button.y, button.x + button.width, button.y + button.height,
+    ];
+    for (const [index, expected] of bounds.entries()) {
+      assert.ok(
+        Math.abs(link.rect[index] - expected) < 0.1,
+        "The entire visible button must be clickable",
+      );
+    }
+  }
+});
 
 test("reference-style receipt has one A4 page and actual selectable text", async () => {
   const receipt = example();
@@ -121,6 +173,7 @@ test("edited and cleared payment details appear correctly in the exported docume
   receipt.payment = { name: "", bank: "", account: "", ifsc: "" };
   result = await checkDocument(receipt);
   assert.doesNotMatch(result.text, /Name:|Bank:|Account:|IFSC:/);
+  assert.equal(result.links.length, 1);
 });
 
 test("payment summaries distinguish unpaid, partially paid, and fully paid amounts", async () => {
@@ -175,6 +228,9 @@ test("very long payment details continue on extra pages without losing text", as
   const result = await checkDocument(receipt);
   assert.ok(result.pages.length > 1);
   assert.match(result.text, /PAYMENT METHOD \(CONTINUED\)/);
+  assert.equal(result.links.length, 1);
+  assert.equal(result.links[0].page, result.pages.length - 1);
+  assert.match(result.text, /Click here to pay/);
 });
 
 test("each supported currency exports exact text, and invoice is optional", async () => {

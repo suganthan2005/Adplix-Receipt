@@ -40,6 +40,8 @@ INR, USD, EUR, GBP, JPY (no decimals), and KWD (three decimals) are supported. V
 
 Long customer names, services, and payment details wrap and continue onto additional pages. Blank optional payment fields are omitted. The reference's colours, logo, large title, red bands, two-column details, service table, and thank-you footer are retained. Both the preview and PDF show the total amount, amount paid, and balance due; the amount in words describes the balance due. Invalid draft amounts show a dash until corrected.
 
+Every receipt and invoice includes a **Click here to pay** button beside the payment details, including in the downloaded PDF. It links to the configured UPI payment address `azhiq2004-2@oksbi`; opening it requires a PDF viewer and device that support UPI links.
+
 ## Checks
 
 ```sh

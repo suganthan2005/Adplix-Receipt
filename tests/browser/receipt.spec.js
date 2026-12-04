@@ -40,11 +40,16 @@ test("invoice 192 balance and editable payment defaults stay correct in previews
   await expect(preview).toContainText("Fifteen thousand rupees only");
   await expect(preview).toContainText("Account: 45591853212");
   await expect(preview).toContainText("IFSC: SBIN0012793");
+  await expect(preview.locator('a[aria-label="Click here to pay"]')).toHaveAttribute(
+    "href",
+    "upi://pay?pa=azhiq2004-2@oksbi&pn=Mohamed%20Ashiq%20A&aid=uGICAgMC4wcv_AQ",
+  );
   await page.evaluate(() => document.fonts.ready);
   await preview.screenshot({ path: "test-results/invoice-192.png" });
   const original = await downloadText(page);
   expect(original).toMatch(/TOTAL AMOUNT ₹25,000\.00 AMOUNT PAID ₹10,000\.00 BALANCE DUE ₹15,000\.00/);
   expect(original).toContain("Name: ADPLIXMEDIA Bank: SBI BANK Account: 45591853212 IFSC: SBIN0012793");
+  expect(original).toContain("Click here to pay");
 
   await page.getByText("Business & payment details", { exact: true }).click();
   for (const [label, initial, changed] of [

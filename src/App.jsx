@@ -90,6 +90,18 @@ function PreviewPage({ page, index }) {
                 {element.text}
               </text>
             );
+          if (element.kind === "link")
+            return (
+              <a key={i} href={element.href} aria-label={element.label}>
+                <rect
+                  x={element.x}
+                  y={element.y}
+                  width={element.width}
+                  height={element.height}
+                  fill="transparent"
+                />
+              </a>
+            );
           return null;
         })}
       </svg>

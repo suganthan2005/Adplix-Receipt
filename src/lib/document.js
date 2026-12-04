@@ -12,6 +12,8 @@ const W = 595.28,
 const LEFT = 55,
   RIGHT = 540,
   BODY = RIGHT - LEFT;
+const UPI_PAYMENT_URL =
+  "upi://pay?pa=azhiq2004-2@oksbi&pn=Mohamed%20Ashiq%20A&aid=uGICAgMC4wcv_AQ";
 const cache = new Map();
 
 async function asset(name, binary = false) {
@@ -406,11 +408,33 @@ function buildPages(receipt, logo, l) {
     text(page, LEFT, paymentY, line, 11);
     paymentY += 17;
   }
-  // The thank-you occupies the right-hand footer column, not the payment column.
+  // Keep the payment button and thank-you in the right-hand footer column.
+  const footerY = Math.min(
+    790,
+    Math.max(paymentY - 10, pages.length === 1 ? 764 : 320),
+  );
+  const button = { x: RIGHT - 170, y: footerY - 70, width: 170, height: 34 };
+  rect(page, button.x, button.y, button.width, button.height, RED);
+  text(
+    page,
+    button.x + button.width / 2,
+    button.y + 21,
+    "Click here to pay",
+    11,
+    700,
+    "#ffffff",
+    "middle",
+  );
+  page.elements.push({
+    kind: "link",
+    ...button,
+    href: UPI_PAYMENT_URL,
+    label: "Click here to pay",
+  });
   text(
     page,
     RIGHT,
-    Math.min(790, Math.max(paymentY - 10, pages.length === 1 ? 764 : 320)),
+    footerY,
     "Thank you!",
     22,
     700,
@@ -470,6 +494,10 @@ export async function generateReceipt(receipt) {
           element.width,
           element.height,
         );
+      } else if (element.kind === "link") {
+        pdf.link(element.x, element.y, element.width, element.height, {
+          url: element.href,
+        });
       } else {
         pdf.setFont("Poppins", element.fontWeight === 700 ? "bold" : "normal");
         pdf.setFontSize(element.fontSize);
