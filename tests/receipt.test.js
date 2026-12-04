@@ -188,6 +188,10 @@ test("service suggestions and fresh numbers are deterministic with fake storage"
   assert.equal(getNextReceiptNumber(undefined, storage), "185");
   assert.equal(getNextReceiptNumber(undefined, storage), "186");
   assert.equal(getNextReceiptNumber("500", storage), "501");
+  // Reopening an older document must not move the new-document counter back.
+  assert.equal(getNextReceiptNumber("185", storage), "502");
+  assert.equal(getNextReceiptNumber(undefined, storage), "503");
+  values.clear();
   assert.equal(getNextReceiptNumber("009", storage), "010");
   assert.match(todayInKolkata(), /^\d{4}-\d{2}-\d{2}$/);
 });

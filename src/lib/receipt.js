@@ -34,16 +34,17 @@ export function todayInKolkata() {
 const RECEIPT_NUMBER_KEY = "adplix-next-receipt-number";
 let inMemoryReceiptNumber = 185;
 
-export function getNextReceiptNumber(
-  previousNumber,
-  storage = globalThis.localStorage,
-) {
+export function getNextReceiptNumber(previousNumber, storage) {
   const previous = String(previousNumber ?? "").trim();
   if (/^\d+$/.test(previous)) {
-    const next = Number(previous) + 1;
+    let next = Number(previous) + 1;
     if (Number.isSafeInteger(next)) {
       try {
-        storage?.setItem(RECEIPT_NUMBER_KEY, String(next + 1));
+        const target = storage === undefined ? globalThis.localStorage : storage;
+        const saved = target?.getItem(RECEIPT_NUMBER_KEY);
+        if (/^\d+$/.test(saved) && Number.isSafeInteger(Number(saved)))
+          next = Math.max(next, Number(saved));
+        target?.setItem(RECEIPT_NUMBER_KEY, String(next + 1));
       } catch {
         // The receipt number still advances when browser storage is unavailable.
       }
@@ -51,12 +52,13 @@ export function getNextReceiptNumber(
     }
   }
   try {
-    if (!storage) throw new Error("Storage unavailable");
-    const stored = storage.getItem(RECEIPT_NUMBER_KEY);
+    const target = storage === undefined ? globalThis.localStorage : storage;
+    if (!target) throw new Error("Storage unavailable");
+    const stored = target.getItem(RECEIPT_NUMBER_KEY);
     const current = stored === null ? 185 : Number(stored);
     if (!/^\d+$/.test(String(current)) || !Number.isSafeInteger(current))
       throw new Error("Corrupt receipt number");
-    storage.setItem(RECEIPT_NUMBER_KEY, String(current + 1));
+    target.setItem(RECEIPT_NUMBER_KEY, String(current + 1));
     return String(current);
   } catch {
     const current = inMemoryReceiptNumber;

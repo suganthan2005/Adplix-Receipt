@@ -17,6 +17,19 @@ import {
   SERVICE_OPTIONS,
 } from "./lib/receipt.js";
 import { generateReceipt } from "./lib/document.js";
+import { HISTORY_KEY, loadDocumentHistory, saveDocument } from "./lib/history.js";
+import DocumentHistory from "./components/DocumentHistory.jsx";
+
+function readSavedDocuments() {
+  try {
+    return { documents: loadDocumentHistory(), error: "" };
+  } catch {
+    return {
+      documents: [],
+      error: "Saved history could not be loaded. Browser storage may be unavailable or contain unreadable data. Existing history has not been changed.",
+    };
+  }
+}
 
 const currencyFor = (code) =>
   CURRENCIES.find((item) => item.code === code) || CURRENCIES[0];
@@ -111,6 +124,8 @@ function PreviewPage({ page, index }) {
 
 export default function App() {
   const [receipt, setReceipt] = useState(null);
+  const [documentId, setDocumentId] = useState(null);
+  const [history, setHistory] = useState(readSavedDocuments);
   const [errors, setErrors] = useState({});
   const [preview, setPreview] = useState(null);
   const [previewError, setPreviewError] = useState("");
@@ -158,14 +173,39 @@ export default function App() {
     };
   }, [receipt, previewAttempt]);
 
-  function startNewReceipt() {
-    setReceipt(createInitialReceipt(getNextReceiptNumber(receipt?.number)));
+  useEffect(() => {
+    const refresh = (event) => {
+      if (event.key === HISTORY_KEY || event.key === null)
+        setHistory(readSavedDocuments());
+    };
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, []);
+
+  function editDocument(nextReceipt, id) {
+    setReceipt(nextReceipt);
+    setDocumentId(id);
     setErrors({});
     setPreview(null);
     setPreviewError("");
     setPreviewLoading(true);
     setPreviewAttempt(0);
     setExportError("");
+  }
+
+  function startNewReceipt() {
+    editDocument(
+      createInitialReceipt(getNextReceiptNumber(receipt?.number)),
+      crypto.randomUUID(),
+    );
+  }
+
+  function openSavedDocument(entry) {
+    editDocument(structuredClone(entry.receipt), entry.id);
+    window.scrollTo({ top: 0 });
+    requestAnimationFrame(() =>
+      document.getElementById("number")?.focus({ preventScroll: true }),
+    );
   }
 
   useEffect(
@@ -236,6 +276,7 @@ export default function App() {
     setExporting(true);
     try {
       const snapshot = structuredClone(receipt);
+      const savedId = documentId;
       const { blob, filename, pages } = await generateReceipt(snapshot);
       if (latestReceipt.current === receipt) {
         setPreview(pages);
@@ -250,6 +291,14 @@ export default function App() {
       document.body.append(link);
       link.click();
       link.remove();
+      try {
+        setHistory({ documents: saveDocument(savedId, snapshot), error: "" });
+      } catch {
+        setHistory((current) => ({
+          ...current,
+          error: "Your PDF downloaded, but it could not be saved to history. Browser storage may be full, unavailable, or contain unreadable data. Existing history has not been changed.",
+        }));
+      }
       window.setTimeout(() => {
         URL.revokeObjectURL(url);
         if (downloadRef.current === url) downloadRef.current = null;
@@ -296,17 +345,24 @@ export default function App() {
             <span className="brand-tag">RECEIPT STUDIO</span>
           </div>
         </header>
-        <main className="empty-state">
-          <img src="/assets/adplix-logo.png" alt="" />
-          <h1>create a receipt?</h1>
-          <p>Start with a fresh receipt.</p>
-          <button
-            className="button-primary"
-            type="button"
-            onClick={startNewReceipt}
-          >
-            New Receipt
-          </button>
+        <main className="workspace start-page">
+          <section className="empty-state">
+            <img src="/assets/adplix-logo.png" alt="" />
+            <h1>create a receipt?</h1>
+            <p>Start with a fresh receipt.</p>
+            <button
+              className="button-primary"
+              type="button"
+              onClick={startNewReceipt}
+            >
+              New Receipt
+            </button>
+          </section>
+          <DocumentHistory
+            documents={history.documents}
+            error={history.error}
+            onOpen={openSavedDocument}
+          />
         </main>
       </div>
     );
@@ -338,6 +394,9 @@ export default function App() {
               Create a receipt<span>.</span>
             </h1>
             <p>Make it yours, see it live, and download a ready-to-send PDF.</p>
+            <a className="history-shortcut" href="#document-history">
+              Saved documents ({history.documents.length})
+            </a>
           </div>
           <button
             className="button-primary heading-download"
@@ -356,6 +415,10 @@ export default function App() {
             New Receipt
           </button>
         </div>
+
+        {history.error && (
+          <p className="history-error" role="alert">{history.error}</p>
+        )}
 
         <div className="workspace-grid">
           <form
@@ -702,8 +765,9 @@ export default function App() {
               {exporting ? "Preparing PDF…" : "Download PDF"}
             </button>
             <p className="privacy-note">
-              Your details stay in this browser session. Nothing is saved or
-              sent to a server.
+              Downloaded documents are saved in this browser for you to reopen.
+              Nothing is sent to a server. Clearing browser data removes saved
+              history.
             </p>
           </form>
 
@@ -755,6 +819,11 @@ export default function App() {
             </div>
           </section>
         </div>
+        <DocumentHistory
+          documents={history.documents}
+          error=""
+          onOpen={openSavedDocument}
+        />
       </main>
     </div>
   );

@@ -19,13 +19,15 @@ npm run dev -- --port 5184 --strictPort
 
 ## Use
 
-- The app opens to a blank start screen. Click **New Receipt** to open a fresh receipt. New receipts start with a blank service row and no customer or price data.
+- The start page shows your saved invoice and receipt history. Click **New Receipt** to open a fresh receipt. New receipts start with a blank service row and no customer or price data.
 - Choose Receipt or Invoice, document number, date, and currency. The date is set to the current date in India each time **New Receipt** is clicked and remains editable.
-- Receipt numbers advance when creating a new receipt: `184` → `185`; if you manually enter `500`, the next new receipt is `501`. The number remains editable.
+- Receipt numbers advance when creating a new receipt: `184` → `185`; if you manually enter `500`, the next new receipt is `501`. Reopening an older document never moves the saved number counter backward. The number remains editable.
 - Enter the customer organisation; phone and contact are optional.
 - Add/remove services. Each row has an editable service field with the predefined suggestions, a manual price, and an optional amount paid. Blank paid means zero. Amount paid cannot exceed its price.
 - Expand **Business & payment details** to change the sender or payment information. Every new document starts with ADPLIXMEDIA, SBI BANK, account `45591853212`, and IFSC `SBIN0012793`. All four payment fields are editable and can be cleared; customer fields start blank.
-- **Download PDF** validates the current data and generates a fresh PDF. Nothing is automatically stored, uploaded, or sent to a server. Reloading resets the draft; download your PDF before closing the page.
+- **Download PDF** validates the current data, generates a fresh PDF, and saves a copy of its editable details in this browser. Invalid drafts and failed PDF generation are not added to history.
+- **Saved invoices & receipts** appears on the start and create pages, grouped by issue month with the newest month and date first. Use **Open** to restore a document, edit it, and download it again. Downloading an opened document updates that saved entry; changing its issue date moves it to the corresponding month.
+- History stays on this browser and device; nothing is uploaded or sent to a server. Clearing browser data removes it. Older PDFs generated before history was added cannot be recovered automatically. Unsaved draft edits reset on reload. If saving fails, the PDF still downloads and the page explains that history could not be saved.
 
 INR, USD, EUR, GBP, JPY (no decimals), and KWD (three decimals) are supported. Values are parsed into integer minor units and capped at JavaScript's safe integer limit. Unsupported precision is rejected rather than rounded. English/Latin document text and the supported currency symbols use locally bundled Poppins fonts; scripts not covered by Poppins require a font extension.
 
@@ -35,6 +37,7 @@ INR, USD, EUR, GBP, JPY (no decimals), and KWD (three decimals) are supported. V
 - `src/styles.css` — responsive workspace and locally served fonts.
 - `src/lib/receipt.js` — exact money parsing, totals, validation, and amount-in-words.
 - `src/lib/document.js` — Poppins-measured A4 pagination. The same positioned text/image/rectangle primitives produce both the SVG preview and jsPDF output; PDF text is not a screenshot.
+- `src/lib/history.js` — validated browser storage for generated document snapshots and grouping by issue month. Re-downloads update the same document; saves preserve other tabs' existing records.
 - `public/assets/adplix-logo.png` — logo cropped from the supplied reference, without its customer/banking information.
 - `public/assets/Poppins-LICENSE.txt` — bundled font licence.
 

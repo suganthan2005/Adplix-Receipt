@@ -178,6 +178,7 @@ test("invalid, blank, and negative amounts never crash and block export", async 
   );
   expect(exceptions).toEqual([]);
   expect(downloads).toEqual([]);
+  await expect(page.locator(".history-item")).toHaveCount(0);
 });
 
 test("new receipt increments the current receipt number", async ({ page }) => {
@@ -244,8 +245,10 @@ test("PDF asset failure shows an error and recovers on retry", async ({
   await expect(page.locator(".error-summary")).toContainText(
     "Your PDF could not be downloaded",
   );
+  await expect(page.locator(".history-item")).toHaveCount(0);
   await page.unroute("**/assets/Poppins-Regular.ttf");
   const downloadPromise = page.waitForEvent("download");
   await page.locator(".heading-download").click();
   expect((await downloadPromise).suggestedFilename()).toBe("receipt-185.pdf");
+  await expect(page.locator(".history-item")).toHaveCount(1);
 });
