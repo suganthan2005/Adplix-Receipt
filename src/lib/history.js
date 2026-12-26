@@ -42,18 +42,16 @@ export function loadDocumentHistory(storage = globalThis.localStorage) {
   return entries;
 }
 
-// Keep cloud-only records out of browser storage, including after sign-out.
+// Merge for display only. Never copy cloud-only records into browser storage.
 export function combineHistory(local, remote) {
   const byId = new Map(remote.map((entry) => [entry.id, entry]));
-  const pending = [];
   for (const entry of local) {
     const cloud = byId.get(entry.id);
     if (!cloud || Date.parse(entry.savedAt) > Date.parse(cloud.savedAt)) {
-      pending.push(entry);
       byId.set(entry.id, entry);
     }
   }
-  return { documents: [...byId.values()], pending };
+  return [...byId.values()];
 }
 
 export function historyEntry(id, receipt) {

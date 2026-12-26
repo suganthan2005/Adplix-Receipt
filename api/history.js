@@ -15,8 +15,9 @@ function matches(value, expected) {
 }
 
 function session(expires, code) {
+  // A session for the old private archive must not opt anyone into public uploads.
   const signature = createHmac("sha256", code)
-    .update(`history-owner:${expires}`).digest("base64url");
+    .update(`history-publisher:${expires}`).digest("base64url");
   return `${expires}.${signature}`;
 }
 
@@ -84,44 +85,41 @@ export async function handleHistory(req, res, storage) {
   res.setHeader("X-Robots-Tag", "noindex, nofollow");
   res.setHeader("Vary", "Cookie, Authorization");
   try {
-    const code = process.env.HISTORY_OWNER_CODE?.trim();
-    const key = process.env.HISTORY_VIEW_KEY?.trim();
-    if (!code || !key || code.length < 32 || key.length < 32 || code === key) {
-      return res.status(503).json({ error: "Cloud history is not configured." });
-    }
     const site = req.headers["sec-fetch-site"];
     if (site && site !== "same-origin") return res.status(403).json({ error: "Forbidden" });
-
-    // A link request is always read-only, even in the owner's browser.
-    const auth = req.headers.authorization;
-    const viewer = auth !== undefined;
-    if (viewer && (!matches(auth, `Bearer ${key}`) || req.method !== "GET")) {
-      return res.status(403).json({ error: "Invalid link or action." });
-    }
     if (!["GET", "POST", "PUT"].includes(req.method)) {
       res.setHeader("Allow", "GET, POST, PUT");
       return res.status(405).json({ error: "Method not allowed." });
     }
-    if (req.method !== "GET" && !/^application\/json(?:;|$)/i.test(req.headers["content-type"])) {
+
+    // History is public. Old clients sending a link token stay read-only, even
+    // in a browser that also has a valid publishing cookie.
+    const link = req.headers.authorization !== undefined;
+    const code = process.env.HISTORY_OWNER_CODE?.trim();
+    const configured = code?.length >= 32;
+    if (req.method === "GET") {
+      const { documents } = await readArchive(storage);
+      const canPublish = !link && configured && signedIn(req, code);
+      return res.status(200).json(canPublish ? { documents, canPublish } : { documents });
+    }
+    if (link) return res.status(403).json({ error: "Read-only access." });
+    if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"])) {
       return res.status(415).json({ error: "Expected JSON." });
     }
-    if (req.method === "POST") {
-      if (req.body?.action === "disconnect") {
-        setSession(res, null);
-      } else if (req.body?.action === "connect" && matches(req.body.code, code)) {
-        setSession(res, code);
-      } else {
-        return res.status(401).json({ error: "Invalid owner code." });
-      }
+    if (req.method === "POST" && req.body?.action === "disconnect") {
+      setSession(res, null);
       return res.status(200).json({ ok: true });
     }
-    if (!viewer && !signedIn(req, code)) {
-      return res.status(401).json({ error: "Connect with your owner code." });
+    if (!configured) return res.status(503).json({ error: "Publishing is not configured." });
+    if (req.method === "POST") {
+      if (req.body?.action !== "connect" || !matches(req.body.code, code)) {
+        return res.status(401).json({ error: "Invalid publishing key." });
+      }
+      setSession(res, code);
+      return res.status(200).json({ ok: true });
     }
-    if (req.method === "PUT") return await saveChanges(req.body?.changes, res, storage);
-
-    const { documents } = await readArchive(storage);
-    return res.status(200).json(viewer ? { documents } : { documents, viewKey: key });
+    if (!signedIn(req, code)) return res.status(401).json({ error: "Publishing access required." });
+    return await saveChanges(req.body?.changes, res, storage);
   } catch (error) {
     if (error instanceof BlobPreconditionFailedError || /already exists/i.test(error.message)) {
       return res.status(409).json({ error: "Cloud history changed. Refresh and retry." });

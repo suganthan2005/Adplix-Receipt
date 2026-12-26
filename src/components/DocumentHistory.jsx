@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { FileText } from "lucide-react";
+import { downloadPDF, generateReceipt } from "../lib/document.js";
 import { calculateTotals, formatMoney } from "../lib/receipt.js";
 import { groupDocumentsByMonth } from "../lib/history.js";
 
@@ -14,30 +16,34 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-export default function DocumentHistory({
-  documents, error, onOpen, children, shared = false, busy = false, connected = false,
-}) {
+export default function DocumentHistory({ documents, error, loading }) {
+  const [downloading, setDownloading] = useState(null);
+  const [downloadError, setDownloadError] = useState("");
+
+  async function download({ id, receipt }) {
+    setDownloading(id);
+    setDownloadError("");
+    try {
+      downloadPDF(await generateReceipt(receipt));
+    } catch {
+      setDownloadError("The PDF could not be downloaded. Please try again.");
+    } finally {
+      setDownloading(null);
+    }
+  }
+
   return (
     <section
       className="document-history"
       id="document-history"
       aria-labelledby="history-heading"
     >
-      <div className="history-heading">
-        <div>
-          <h2 id="history-heading">Saved invoices & receipts</h2>
-          <p>{shared ? "Read-only cloud history. Download a PDF to view the full document."
-            : connected ? "Cloud and browser history, newest month first. New downloads sync to the cloud."
-            : "Saved on this browser when you download a PDF. Newest month first."}</p>
-        </div>
-        <span className="history-count">{documents.length} saved</span>
-      </div>
-      {children}
-      {error && <p className="history-error" role="alert">{error}</p>}
-      {!documents.length && !error && !busy && (
-        <p className="history-empty">
-          {shared ? "No documents have been synced yet."
-            : "Your downloaded invoices and receipts will appear here, grouped by issue month."}
+      <h2 id="history-heading" className="history-heading">Recents</h2>
+      {error && <p className="history-error" role="status">{error}</p>}
+      {downloadError && <p className="history-error" role="alert">{downloadError}</p>}
+      {!documents.length && !error && (
+        <p className="history-empty" role="status">
+          {loading ? "Loading…" : "No recent documents yet."}
         </p>
       )}
       {groupDocumentsByMonth(documents).map(({ month, documents: entries }) => (
@@ -48,7 +54,6 @@ export default function DocumentHistory({
         >
           <h3 id={`month-${month}`}>
             {monthFormat.format(new Date(`${month}-01T00:00:00Z`))}
-            <span>{entries.length} {entries.length === 1 ? "document" : "documents"}</span>
           </h3>
           <ul className="history-list">
             {entries.map((entry) => {
@@ -79,11 +84,12 @@ export default function DocumentHistory({
                   <button
                     type="button"
                     className="button-secondary"
-                    aria-label={`${shared ? "Download PDF for" : "Open"} ${type.toLowerCase()} ${receipt.number}`}
-                    onClick={() => onOpen(entry)}
-                    disabled={busy}
+                    aria-label={`Download ${type.toLowerCase()} ${receipt.number}`}
+                    onClick={() => download(entry)}
+                    disabled={downloading !== null}
+                    aria-busy={downloading === entry.id}
                   >
-                    {shared ? "Download PDF" : "Open"}
+                    {downloading === entry.id ? "Preparing…" : "Download"}
                   </button>
                 </li>
               );

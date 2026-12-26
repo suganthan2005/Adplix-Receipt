@@ -19,7 +19,6 @@ import {
 import { downloadPDF, generateReceipt } from "./lib/document.js";
 import { HISTORY_KEY, historyEntry, loadDocumentHistory, saveHistoryEntry } from "./lib/history.js";
 import DocumentHistory from "./components/DocumentHistory.jsx";
-import CloudControls from "./components/CloudControls.jsx";
 import useCloudHistory from "./useCloudHistory.js";
 
 function readSavedDocuments() {
@@ -28,7 +27,7 @@ function readSavedDocuments() {
   } catch {
     return {
       documents: [],
-      error: "Saved history could not be loaded. Browser storage may be unavailable or contain unreadable data. Existing history has not been changed.",
+      error: "Couldn’t load documents saved in this browser. No data was changed.",
     };
   }
 }
@@ -132,9 +131,9 @@ function PreviewPage({ page, index }) {
 
 export default function App() {
   const [receipt, setReceipt] = useState(null);
-  const [editing, setEditing] = useState(null);
+  const activeDraft = useRef(null);
   const [history, setHistory] = useState(readSavedDocuments);
-  const cloud = useCloudHistory(history.documents);
+  const cloud = useCloudHistory({ local: history.documents });
   const [errors, setErrors] = useState({});
   const [preview, setPreview] = useState(null);
   const [previewError, setPreviewError] = useState("");
@@ -190,38 +189,21 @@ export default function App() {
     return () => window.removeEventListener("storage", refresh);
   }, []);
 
-  function editDocument(nextReceipt, id, savedAt = null) {
-    setReceipt(nextReceipt);
-    setEditing({ id, base: cloud.version(id), savedAt });
+  function startNewReceipt() {
+    let previous = receipt?.number;
+    // A new browser may not yet have a local numbering counter.
+    for (const { receipt: saved } of cloud.documents) {
+      if (/^\d+$/.test(saved.number) && Number.isSafeInteger(Number(saved.number) + 1) &&
+          Number(saved.number) > (Number(previous) || 184)) previous = saved.number;
+    }
+    activeDraft.current = { id: crypto.randomUUID(), base: null };
+    setReceipt(createInitialReceipt(getNextReceiptNumber(previous)));
     setErrors({});
     setPreview(null);
     setPreviewError("");
     setPreviewLoading(true);
     setPreviewAttempt(0);
     setExportError("");
-  }
-
-  function startNewReceipt() {
-    let previous = receipt?.number;
-    if (cloud.viewKey) {
-      // A new browser may not yet have a local numbering counter.
-      for (const { receipt: saved } of cloud.documents) {
-        if (/^\d+$/.test(saved.number) && Number.isSafeInteger(Number(saved.number) + 1) &&
-            Number(saved.number) > (Number(previous) || 184)) previous = saved.number;
-      }
-    }
-    editDocument(
-      createInitialReceipt(getNextReceiptNumber(previous)),
-      crypto.randomUUID(),
-    );
-  }
-
-  function openSavedDocument(entry) {
-    editDocument(structuredClone(entry.receipt), entry.id, entry.savedAt);
-    window.scrollTo({ top: 0 });
-    requestAnimationFrame(() =>
-      document.getElementById("number")?.focus({ preventScroll: true }),
-    );
   }
 
   function update(path, value) {
@@ -284,9 +266,9 @@ export default function App() {
     }
     setExporting(true);
     try {
-      const snapshot = structuredClone(receipt);
-      const entry = historyEntry(editing.id, snapshot);
-      const { blob, filename, pages } = await generateReceipt(snapshot);
+      const draft = activeDraft.current;
+      const entry = historyEntry(draft.id, receipt);
+      const { blob, filename, pages } = await generateReceipt(entry.receipt);
       if (latestReceipt.current === receipt) {
         setPreview(pages);
         setPreviewError("");
@@ -301,14 +283,7 @@ export default function App() {
           error: "Your PDF downloaded, but it could not be saved to history in this browser. Storage may be full, unavailable, or contain unreadable data. Existing browser history has not been changed.",
         }));
       }
-      // Importing this exact local copy while editing advances the cloud version.
-      // A different version still needs to pass the server's conflict check.
-      const remote = cloud.version(editing.id);
-      const base = remote === editing.savedAt ? remote : editing.base;
-      const synced = cloud.viewKey && await cloud.save(entry, base);
-      setEditing((current) => current === editing
-        ? { ...current, base: synced ? entry.savedAt : base, savedAt: entry.savedAt }
-        : current);
+      if (await cloud.save(entry, draft.base)) draft.base = entry.savedAt;
     } catch {
       setExportError("Your PDF could not be downloaded. Please try again.");
       requestAnimationFrame(() => summaryRef.current?.focus());
@@ -341,13 +316,9 @@ export default function App() {
   const historyPanel = (
     <DocumentHistory
       documents={cloud.documents}
-      error={receipt ? "" : history.error}
-      onOpen={openSavedDocument}
-      connected={!!cloud.viewKey}
-      busy={cloud.busy || exporting}
-    >
-      <CloudControls key={String(cloud.connected)} cloud={cloud} exporting={exporting} />
-    </DocumentHistory>
+      error={(!receipt && history.error) || cloud.error}
+      loading={cloud.busy}
+    />
   );
 
   if (!receipt) {
@@ -410,7 +381,7 @@ export default function App() {
             </h1>
             <p>Make it yours, see it live, and download a ready-to-send PDF.</p>
             <a className="history-shortcut" href="#document-history">
-              Saved documents ({cloud.documents.length})
+              Recents
             </a>
           </div>
           <button
@@ -704,7 +675,7 @@ export default function App() {
             <details className="settings-disclosure">
               <summary>
                 <span>
-                  <FileText size={17} aria-hidden="true" /> Business & payment
+                  <FileText size={17} aria-hidden="true" /> Business &amp; payment
                   details
                 </span>
                 <ChevronDown size={17} aria-hidden="true" />
@@ -780,12 +751,9 @@ export default function App() {
               <ArrowDownToLine size={18} aria-hidden="true" />{" "}
               {exporting ? "Preparing PDF…" : "Download PDF"}
             </button>
-            <p className="privacy-note">
-              {cloud.viewKey
-                ? "Downloads save in this browser and sync to cloud history. Anyone with the read-only link can access synced documents."
-                : "Downloads save in this browser only. Connect cloud history below for access across devices."}
-              {cloud.error && <> <a href="#document-history">Check cloud sync</a></>}
-            </p>
+            {cloud.canPublish && (
+              <p className="privacy-note">Anyone with the link can see this document after you download it.</p>
+            )}
           </form>
 
           <section
