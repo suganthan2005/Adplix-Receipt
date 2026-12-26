@@ -460,6 +460,17 @@ function color(pdf, value) {
   return [0, 2, 4].map((index) => parseInt(hex.slice(index, index + 2), 16));
 }
 
+export function downloadPDF({ blob, filename }) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 export async function generateReceipt(receipt) {
   const { jsPDF } = await import("jspdf");
   const [regular, bold, logo] = await Promise.all([

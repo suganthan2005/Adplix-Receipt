@@ -16,9 +16,11 @@ import {
   getNextReceiptNumber,
   SERVICE_OPTIONS,
 } from "./lib/receipt.js";
-import { generateReceipt } from "./lib/document.js";
-import { HISTORY_KEY, loadDocumentHistory, saveDocument } from "./lib/history.js";
+import { downloadPDF, generateReceipt } from "./lib/document.js";
+import { HISTORY_KEY, historyEntry, loadDocumentHistory, saveHistoryEntry } from "./lib/history.js";
 import DocumentHistory from "./components/DocumentHistory.jsx";
+import CloudControls from "./components/CloudControls.jsx";
+import useCloudHistory from "./useCloudHistory.js";
 
 function readSavedDocuments() {
   try {
@@ -130,8 +132,9 @@ function PreviewPage({ page, index }) {
 
 export default function App() {
   const [receipt, setReceipt] = useState(null);
-  const [documentId, setDocumentId] = useState(null);
+  const [editing, setEditing] = useState(null);
   const [history, setHistory] = useState(readSavedDocuments);
+  const cloud = useCloudHistory(history.documents);
   const [errors, setErrors] = useState({});
   const [preview, setPreview] = useState(null);
   const [previewError, setPreviewError] = useState("");
@@ -140,7 +143,6 @@ export default function App() {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const summaryRef = useRef(null);
-  const downloadRef = useRef(null);
   const latestReceipt = useRef(receipt);
   latestReceipt.current = receipt;
   let totals = null;
@@ -188,9 +190,9 @@ export default function App() {
     return () => window.removeEventListener("storage", refresh);
   }, []);
 
-  function editDocument(nextReceipt, id) {
+  function editDocument(nextReceipt, id, savedAt = null) {
     setReceipt(nextReceipt);
-    setDocumentId(id);
+    setEditing({ id, base: cloud.version(id), savedAt });
     setErrors({});
     setPreview(null);
     setPreviewError("");
@@ -200,26 +202,27 @@ export default function App() {
   }
 
   function startNewReceipt() {
+    let previous = receipt?.number;
+    if (cloud.viewKey) {
+      // A new browser may not yet have a local numbering counter.
+      for (const { receipt: saved } of cloud.documents) {
+        if (/^\d+$/.test(saved.number) && Number.isSafeInteger(Number(saved.number) + 1) &&
+            Number(saved.number) > (Number(previous) || 184)) previous = saved.number;
+      }
+    }
     editDocument(
-      createInitialReceipt(getNextReceiptNumber(receipt?.number)),
+      createInitialReceipt(getNextReceiptNumber(previous)),
       crypto.randomUUID(),
     );
   }
 
   function openSavedDocument(entry) {
-    editDocument(structuredClone(entry.receipt), entry.id);
+    editDocument(structuredClone(entry.receipt), entry.id, entry.savedAt);
     window.scrollTo({ top: 0 });
     requestAnimationFrame(() =>
       document.getElementById("number")?.focus({ preventScroll: true }),
     );
   }
-
-  useEffect(
-    () => () => {
-      if (downloadRef.current) URL.revokeObjectURL(downloadRef.current);
-    },
-    [],
-  );
 
   function update(path, value) {
     setReceipt((current) => {
@@ -271,7 +274,7 @@ export default function App() {
 
   async function download(event) {
     event.preventDefault();
-    if (exporting) return;
+    if (exporting || cloud.busy) return;
     const found = validateReceipt(receipt);
     setErrors(found);
     setExportError("");
@@ -282,33 +285,30 @@ export default function App() {
     setExporting(true);
     try {
       const snapshot = structuredClone(receipt);
-      const savedId = documentId;
+      const entry = historyEntry(editing.id, snapshot);
       const { blob, filename, pages } = await generateReceipt(snapshot);
       if (latestReceipt.current === receipt) {
         setPreview(pages);
         setPreviewError("");
         setPreviewLoading(false);
       }
-      const url = URL.createObjectURL(blob);
-      downloadRef.current = url;
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filename;
-      document.body.append(link);
-      link.click();
-      link.remove();
+      downloadPDF({ blob, filename });
       try {
-        setHistory({ documents: saveDocument(savedId, snapshot), error: "" });
+        setHistory({ documents: saveHistoryEntry(entry), error: "" });
       } catch {
         setHistory((current) => ({
           ...current,
-          error: "Your PDF downloaded, but it could not be saved to history. Browser storage may be full, unavailable, or contain unreadable data. Existing history has not been changed.",
+          error: "Your PDF downloaded, but it could not be saved to history in this browser. Storage may be full, unavailable, or contain unreadable data. Existing browser history has not been changed.",
         }));
       }
-      window.setTimeout(() => {
-        URL.revokeObjectURL(url);
-        if (downloadRef.current === url) downloadRef.current = null;
-      }, 60_000);
+      // Importing this exact local copy while editing advances the cloud version.
+      // A different version still needs to pass the server's conflict check.
+      const remote = cloud.version(editing.id);
+      const base = remote === editing.savedAt ? remote : editing.base;
+      const synced = cloud.viewKey && await cloud.save(entry, base);
+      setEditing((current) => current === editing
+        ? { ...current, base: synced ? entry.savedAt : base, savedAt: entry.savedAt }
+        : current);
     } catch {
       setExportError("Your PDF could not be downloaded. Please try again.");
       requestAnimationFrame(() => summaryRef.current?.focus());
@@ -338,6 +338,18 @@ export default function App() {
     ...extra,
   });
 
+  const historyPanel = (
+    <DocumentHistory
+      documents={cloud.documents}
+      error={receipt ? "" : history.error}
+      onOpen={openSavedDocument}
+      connected={!!cloud.viewKey}
+      busy={cloud.busy || exporting}
+    >
+      <CloudControls key={String(cloud.connected)} cloud={cloud} exporting={exporting} />
+    </DocumentHistory>
+  );
+
   if (!receipt) {
     return (
       <div className="app-shell">
@@ -360,15 +372,12 @@ export default function App() {
               className="button-primary"
               type="button"
               onClick={startNewReceipt}
+              disabled={cloud.busy}
             >
               New Receipt
             </button>
           </section>
-          <DocumentHistory
-            documents={history.documents}
-            error={history.error}
-            onOpen={openSavedDocument}
-          />
+          {historyPanel}
         </main>
       </div>
     );
@@ -401,14 +410,14 @@ export default function App() {
             </h1>
             <p>Make it yours, see it live, and download a ready-to-send PDF.</p>
             <a className="history-shortcut" href="#document-history">
-              Saved documents ({history.documents.length})
+              Saved documents ({cloud.documents.length})
             </a>
           </div>
           <button
             className="button-primary heading-download"
             type="submit"
             form="receipt-form"
-            disabled={exporting}
+            disabled={exporting || cloud.busy}
           >
             <ArrowDownToLine size={18} aria-hidden="true" />{" "}
             {exporting ? "Preparing PDF…" : "Download PDF"}
@@ -417,6 +426,7 @@ export default function App() {
             className="button-secondary compact-new"
             type="button"
             onClick={startNewReceipt}
+            disabled={cloud.busy || exporting}
           >
             New Receipt
           </button>
@@ -765,15 +775,16 @@ export default function App() {
             <button
               className="button-primary mobile-download"
               type="submit"
-              disabled={exporting}
+              disabled={exporting || cloud.busy}
             >
               <ArrowDownToLine size={18} aria-hidden="true" />{" "}
               {exporting ? "Preparing PDF…" : "Download PDF"}
             </button>
             <p className="privacy-note">
-              Downloaded documents are saved in this browser for you to reopen.
-              Nothing is sent to a server. Clearing browser data removes saved
-              history.
+              {cloud.viewKey
+                ? "Downloads save in this browser and sync to cloud history. Anyone with the read-only link can access synced documents."
+                : "Downloads save in this browser only. Connect cloud history below for access across devices."}
+              {cloud.error && <> <a href="#document-history">Check cloud sync</a></>}
             </p>
           </form>
 
@@ -825,11 +836,7 @@ export default function App() {
             </div>
           </section>
         </div>
-        <DocumentHistory
-          documents={history.documents}
-          error=""
-          onOpen={openSavedDocument}
-        />
+        {historyPanel}
       </main>
     </div>
   );

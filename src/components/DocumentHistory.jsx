@@ -14,7 +14,9 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-export default function DocumentHistory({ documents, error, onOpen }) {
+export default function DocumentHistory({
+  documents, error, onOpen, children, shared = false, busy = false, connected = false,
+}) {
   return (
     <section
       className="document-history"
@@ -24,14 +26,18 @@ export default function DocumentHistory({ documents, error, onOpen }) {
       <div className="history-heading">
         <div>
           <h2 id="history-heading">Saved invoices & receipts</h2>
-          <p>Saved on this browser when you download a PDF. Newest month first.</p>
+          <p>{shared ? "Read-only cloud history. Download a PDF to view the full document."
+            : connected ? "Cloud and browser history, newest month first. New downloads sync to the cloud."
+            : "Saved on this browser when you download a PDF. Newest month first."}</p>
         </div>
         <span className="history-count">{documents.length} saved</span>
       </div>
+      {children}
       {error && <p className="history-error" role="alert">{error}</p>}
-      {!documents.length && !error && (
+      {!documents.length && !error && !busy && (
         <p className="history-empty">
-          Your downloaded invoices and receipts will appear here, grouped by issue month.
+          {shared ? "No documents have been synced yet."
+            : "Your downloaded invoices and receipts will appear here, grouped by issue month."}
         </p>
       )}
       {groupDocumentsByMonth(documents).map(({ month, documents: entries }) => (
@@ -73,10 +79,11 @@ export default function DocumentHistory({ documents, error, onOpen }) {
                   <button
                     type="button"
                     className="button-secondary"
-                    aria-label={`Open ${type.toLowerCase()} ${receipt.number}`}
+                    aria-label={`${shared ? "Download PDF for" : "Open"} ${type.toLowerCase()} ${receipt.number}`}
                     onClick={() => onOpen(entry)}
+                    disabled={busy}
                   >
-                    Open
+                    {shared ? "Download PDF" : "Open"}
                   </button>
                 </li>
               );
